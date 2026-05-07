@@ -49,6 +49,19 @@ export function useLiveTrading() {
   const eventSourceRef = useRef<EventSource | null>(null);
   const pollRef        = useRef<NodeJS.Timeout | null>(null);
 
+  // ── Event log hydration ────────────────────────────────────────────────────
+  const fetchEventLog = useCallback(async () => {
+    try {
+      const res  = await fetch(`${API}/api/live/events`);
+      const data = await res.json();
+      const log: LiveEvent[] = (data.events ?? []);
+      if (log.length > 0) {
+        // Backend returns newest-first; keep that order for the feed
+        setEvents(log.slice(0, 100));
+      }
+    } catch {}
+  }, []);
+
   // ── SSE connection ─────────────────────────────────────────────────────────
   const connectSSE = useCallback(() => {
     if (eventSourceRef.current) return;
@@ -56,7 +69,11 @@ export function useLiveTrading() {
     const es = new EventSource(`${API}/api/live/stream`);
     eventSourceRef.current = es;
 
-    es.onopen = () => setConnected(true);
+    es.onopen = () => {
+      setConnected(true);
+      // Hydrate with any events that fired before this connection opened
+      fetchEventLog();
+    };
 
     es.onmessage = (e) => {
       try {
@@ -79,7 +96,7 @@ export function useLiveTrading() {
       // Reconnect after 3s
       setTimeout(connectSSE, 3000);
     };
-  }, []);
+  }, [fetchEventLog]);
 
   const disconnectSSE = useCallback(() => {
     eventSourceRef.current?.close();
@@ -152,6 +169,7 @@ export function useLiveTrading() {
     fetchPositions();
     fetchMarketStatus();
     fetchEngineStatus();
+    fetchEventLog();
 
     // Poll account + positions every 30s
     pollRef.current = setInterval(() => {
@@ -166,11 +184,20 @@ export function useLiveTrading() {
     };
   }, []);
 
+  const forceCheck = useCallback(async () => {
+    try {
+      await fetch(`${API}/api/live/force-tick`, { method: "POST" });
+    } catch {}
+    setTimeout(fetchEventLog, 1500);
+  }, [fetchEventLog]);
+
   return {
     events, account, positions, marketStatus,
     engineRunning, connected, error,
     startLive, stopLive, closeAll,
     refreshAccount: fetchAccount,
     refreshPositions: fetchPositions,
+    refreshFeed: fetchEventLog,
+    forceCheck,
   };
 }

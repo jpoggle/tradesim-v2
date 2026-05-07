@@ -104,6 +104,16 @@ async def stop_engine():
     return {"status": "stopped"}
 
 
+@router.post("/force-tick")
+async def force_tick():
+    """Run one strategy evaluation cycle immediately, without waiting for the next scheduled check."""
+    if not live_engine.running:
+        return {"status": "not_running"}
+    import asyncio
+    asyncio.create_task(live_engine._tick())
+    return {"status": "tick_started"}
+
+
 @router.post("/close-all")
 async def close_all():
     """Emergency: close every open position immediately."""

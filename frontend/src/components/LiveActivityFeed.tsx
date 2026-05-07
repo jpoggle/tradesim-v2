@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Wifi, WifiOff, Activity } from "lucide-react";
+import { Wifi, WifiOff, Activity, RefreshCw, Zap } from "lucide-react";
 import type { LiveEvent } from "@/hooks/useLiveTrading";
 
 interface Props {
   events: LiveEvent[];
   connected: boolean;
   engineRunning: boolean;
+  onRefresh?: () => void;
+  onForceCheck?: () => void;
 }
 
 const EVENT_STYLES: Record<string, { border: string; bg: string; dot: string; label: string }> = {
@@ -27,7 +29,7 @@ function formatTime(iso?: string): string {
   } catch { return ""; }
 }
 
-export function LiveActivityFeed({ events, connected, engineRunning }: Props) {
+export function LiveActivityFeed({ events, connected, engineRunning, onRefresh, onForceCheck }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -42,11 +44,27 @@ export function LiveActivityFeed({ events, connected, engineRunning }: Props) {
           <Activity size={13} className="text-accent" />
           <span className="font-mono text-xs text-muted uppercase tracking-widest">Activity Feed</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          {connected
-            ? <><Wifi size={11} className="text-bull" /><span className="text-[10px] font-mono text-bull">Live</span></>
-            : <><WifiOff size={11} className="text-muted" /><span className="text-[10px] font-mono text-muted">Offline</span></>
-          }
+        <div className="flex items-center gap-2">
+          {engineRunning && onForceCheck && (
+            <button
+              onClick={onForceCheck}
+              title="Run one strategy check right now"
+              className="flex items-center gap-1 text-[10px] font-mono text-accent border border-accent/30 rounded px-1.5 py-0.5 hover:bg-accent/10 transition-colors"
+            >
+              <Zap size={9} /> Check Now
+            </button>
+          )}
+          {onRefresh && (
+            <button onClick={onRefresh} title="Reload feed history" className="text-muted hover:text-white transition-colors">
+              <RefreshCw size={11} />
+            </button>
+          )}
+          <div className="flex items-center gap-1.5">
+            {connected
+              ? <><Wifi size={11} className="text-bull" /><span className="text-[10px] font-mono text-bull">Live</span></>
+              : <><WifiOff size={11} className="text-muted" /><span className="text-[10px] font-mono text-muted">Offline</span></>
+            }
+          </div>
         </div>
       </div>
 

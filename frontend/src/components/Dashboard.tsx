@@ -372,6 +372,8 @@ export function Dashboard() {
                     events={live.events}
                     connected={live.connected}
                     engineRunning={live.engineRunning}
+                    onRefresh={live.refreshFeed}
+                    onForceCheck={live.forceCheck}
                   />
                 </div>
               </div>
