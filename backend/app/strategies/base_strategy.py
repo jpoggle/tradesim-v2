@@ -63,15 +63,19 @@ class BaseStrategy(ABC):
         """Return the indicator series that should be drawn on the chart."""
         ...
 
-    def run(self, df: pd.DataFrame, starting_capital: float = 10_000.0) -> StrategyResult:
-        """
-        Full pipeline: signals → portfolio simulation → metrics.
-        This is the method the router calls.
-        """
-        signals    = self.generate_signals(df)
+    def run(
+        self,
+        df: pd.DataFrame,
+        starting_capital: float = 10_000.0,
+        stop_loss_pct: float = 0.0,
+        position_size_pct: float = 100.0,
+    ) -> StrategyResult:
+        """Full pipeline: signals → stop-loss injection → portfolio simulation → metrics."""
+        signals = self.generate_signals(df)
+        if stop_loss_pct > 0:
+            signals = self._apply_stop_loss(df, signals, stop_loss_pct)
         indicators = self.get_indicators(df)
-        metrics    = self._simulate_portfolio(df, signals, starting_capital)
-
+        metrics    = self._simulate_portfolio(df, signals, starting_capital, position_size_pct)
         return StrategyResult(
             signals=signals,
             indicators=indicators,
@@ -80,6 +84,54 @@ class BaseStrategy(ABC):
             explanation=self.EXPLANATION,
         )
 
+    # ── Stop-Loss Injector ─────────────────────────────────────────────────────
+
+    def _apply_stop_loss(
+        self,
+        df: pd.DataFrame,
+        signals: list[TradeSignal],
+        stop_loss_pct: float,
+    ) -> list[TradeSignal]:
+        """
+        Scans every bar between a BUY and the next SELL. If the bar's low price
+        drops to or below (entry × (1 - stop_loss_pct/100)), injects a synthetic
+        SELL at the stop-loss price, cutting the loss before it worsens.
+        """
+        bar_by_ts    = {int(idx.timestamp()): row for idx, row in df.iterrows()}
+        sig_by_time  = {s.time: s for s in signals}
+        all_ts_sorted = sorted(bar_by_ts.keys())
+
+        result       = []
+        in_position  = False
+        entry_price  = 0.0
+
+        for ts in all_ts_sorted:
+            row = bar_by_ts[ts]
+
+            if in_position:
+                stop_price = entry_price * (1.0 - stop_loss_pct / 100.0)
+                if float(row["low"]) <= stop_price:
+                    result.append(TradeSignal(
+                        time=ts,
+                        action="SELL",
+                        price=round(stop_price, 2),
+                        reason=f"Stop-loss triggered at {stop_loss_pct}% below entry (${entry_price:.2f})",
+                    ))
+                    in_position = False
+                    continue  # skip any regular signal on this bar
+
+            sig = sig_by_time.get(ts)
+            if sig:
+                if sig.action == "BUY" and not in_position:
+                    result.append(sig)
+                    entry_price = sig.price
+                    in_position = True
+                elif sig.action == "SELL" and in_position:
+                    result.append(sig)
+                    in_position = False
+
+        return result
+
     # ── Portfolio Simulator ────────────────────────────────────────────────────
 
     def _simulate_portfolio(
@@ -87,62 +139,48 @@ class BaseStrategy(ABC):
         df: pd.DataFrame,
         signals: list[TradeSignal],
         starting_capital: float,
+        position_size_pct: float = 100.0,
     ) -> PerformanceMetrics:
         """
-        Simulates a simple long-only portfolio: buy → hold → sell → repeat.
+        Simulates a long-only portfolio: buy → hold → sell → repeat.
 
-        ASSUMPTIONS (simplified for learning):
-          • No fractional shares — we buy whole shares only
-          • No commissions or slippage (real trading has both)
-          • We use the close price of the signal bar to execute
-          • 100% of available capital per trade (position sizing)
-
-        REAL TRADING NOTE:
-          Professional systems spend enormous effort on position sizing,
-          slippage modelling, and transaction cost simulation.
-          This simplified model is intentionally transparent for learning.
+        position_size_pct controls how much of available cash is deployed
+        per trade (100 = all-in, 50 = half position, etc.).
         """
         cash        = starting_capital
-        shares_held = 0
-        trade_pnls  = []     # Profit/loss per round-trip trade
+        shares      = 0
+        entry_price = 0.0
+        trade_pnls  = []
         portfolio_values = [starting_capital]
-        peak_value  = starting_capital
 
         for sig in sorted(signals, key=lambda s: s.time):
-            if sig.action == "BUY" and shares_held == 0 and cash > sig.price:
-                # Buy as many whole shares as we can afford
-                shares_held = int(cash // sig.price)
-                cash -= shares_held * sig.price
+            if sig.action == "BUY" and shares == 0 and cash > sig.price:
+                allocated   = cash * (position_size_pct / 100.0)
+                shares      = int(allocated // sig.price)
+                if shares > 0:
+                    cash       -= shares * sig.price
+                    entry_price = sig.price
 
-            elif sig.action == "SELL" and shares_held > 0:
-                proceeds   = shares_held * sig.price
-                entry_cost = starting_capital - cash - (shares_held * sig.price) + proceeds
-                # Simpler: track PnL as sell_value - buy_cost
-                buy_cost   = shares_held * self._find_buy_price(signals, sig.time)
-                pnl        = proceeds - buy_cost
+            elif sig.action == "SELL" and shares > 0:
+                proceeds = shares * sig.price
+                pnl      = proceeds - (shares * entry_price)
                 trade_pnls.append(pnl)
-                cash       += proceeds
-                shares_held = 0
+                cash    += proceeds
+                shares   = 0
 
-            # Mark-to-market portfolio value at this point
             current_price = self._price_at_time(df, sig.time)
-            current_value = cash + shares_held * current_price
-            portfolio_values.append(current_value)
+            portfolio_values.append(cash + shares * current_price)
 
-            # Track drawdown
-            if current_value > peak_value:
-                peak_value = current_value
-
-        # Final portfolio value (close any open position at last price)
         last_close  = float(df["close"].iloc[-1])
-        final_value = cash + shares_held * last_close
+        final_value = cash + shares * last_close
 
-        # ── Metrics calculations ──────────────────────────────────────────────
+        # ── Core metrics ──────────────────────────────────────────────────────
         total_return_pct = ((final_value - starting_capital) / starting_capital) * 100
         total_trades     = len(trade_pnls)
-        win_rate         = (sum(1 for p in trade_pnls if p > 0) / total_trades * 100) if total_trades else 0.0
+        wins   = [p for p in trade_pnls if p > 0]
+        losses = [p for p in trade_pnls if p < 0]
+        win_rate = (len(wins) / total_trades * 100) if total_trades else 0.0
 
-        # Max Drawdown: largest peak-to-trough decline in portfolio value
         max_dd = 0.0
         peak   = portfolio_values[0]
         for v in portfolio_values:
@@ -152,9 +190,25 @@ class BaseStrategy(ABC):
             if dd > max_dd:
                 max_dd = dd
 
-        # Sharpe Ratio (simplified, assumes risk-free rate ≈ 0)
         returns = pd.Series(portfolio_values).pct_change().dropna()
         sharpe  = (returns.mean() / returns.std() * np.sqrt(252)) if returns.std() > 0 else 0.0
+
+        # ── Expert metrics ────────────────────────────────────────────────────
+        neg_returns  = returns[returns < 0]
+        sortino = (
+            returns.mean() / neg_returns.std() * np.sqrt(252)
+            if len(neg_returns) > 0 and neg_returns.std() > 0 else 0.0
+        )
+        calmar = (total_return_pct / max_dd) if max_dd > 0 else 0.0
+
+        gross_win    = sum(wins)        if wins   else 0.0
+        gross_loss   = abs(sum(losses)) if losses else 0.0
+        profit_factor = (
+            gross_win / gross_loss if gross_loss > 0
+            else (99.0 if gross_win > 0 else 0.0)
+        )
+        avg_win_pct  = (np.mean(wins)   / starting_capital * 100) if wins   else 0.0
+        avg_loss_pct = (np.mean(losses) / starting_capital * 100) if losses else 0.0
 
         return PerformanceMetrics(
             total_return_pct=round(total_return_pct, 2),
@@ -164,12 +218,12 @@ class BaseStrategy(ABC):
             sharpe_ratio=round(float(sharpe), 3),
             final_portfolio_value=round(final_value, 2),
             starting_capital=starting_capital,
+            sortino_ratio=round(float(sortino), 3),
+            calmar_ratio=round(float(calmar), 3),
+            profit_factor=round(float(min(profit_factor, 99.0)), 2),
+            avg_win_pct=round(float(avg_win_pct), 2),
+            avg_loss_pct=round(float(avg_loss_pct), 2),
         )
-
-    def _find_buy_price(self, signals: list[TradeSignal], sell_time: int) -> float:
-        """Find the price of the most recent BUY before this SELL."""
-        buys = [s for s in signals if s.action == "BUY" and s.time < sell_time]
-        return buys[-1].price if buys else 0.0
 
     def _price_at_time(self, df: pd.DataFrame, unix_time: int) -> float:
         """Get the close price closest to a Unix timestamp."""

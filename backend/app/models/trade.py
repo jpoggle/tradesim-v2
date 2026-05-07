@@ -64,6 +64,12 @@ class PerformanceMetrics(BaseModel):
     sharpe_ratio: float = Field(description="Return per unit of risk; >1 is good, >2 is great")
     final_portfolio_value: float
     starting_capital: float
+    # Expert-mode metrics
+    sortino_ratio: float = Field(default=0.0, description="Like Sharpe but only penalises downside volatility")
+    calmar_ratio: float  = Field(default=0.0, description="Annualised return divided by max drawdown")
+    profit_factor: float = Field(default=0.0, description="Gross profit / gross loss; >1.5 is solid")
+    avg_win_pct: float   = Field(default=0.0, description="Average winning trade as % of starting capital")
+    avg_loss_pct: float  = Field(default=0.0, description="Average losing trade as % of starting capital")
 
 
 class SimulationRequest(BaseModel):
@@ -74,6 +80,9 @@ class SimulationRequest(BaseModel):
     end_date: str = Field(default="2023-12-31", description="YYYY-MM-DD")
     starting_capital: float = Field(default=10000.0, description="Paper money to start with")
     strategy_params: dict = Field(default_factory=dict, description="Strategy-specific knobs")
+    # Expert-mode risk controls
+    stop_loss_pct: float = Field(default=0.0, ge=0, le=50, description="Stop-loss % below entry (0 = disabled)")
+    position_size_pct: float = Field(default=100.0, ge=1, le=100, description="% of cash deployed per trade")
 
 
 class SimulationResult(BaseModel):

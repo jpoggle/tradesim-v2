@@ -30,6 +30,17 @@ def compute_macd(df, fast=12, slow=26, signal=9):
         _series_to_model(histogram,   "Histogram",            "#6366f1"),
     )
 
+def compute_stochastic(df, k_period=14, d_period=3):
+    lo  = df["low"].rolling(k_period).min()
+    hi  = df["high"].rolling(k_period).max()
+    rng = (hi - lo).replace(0, np.nan)
+    k   = (df["close"] - lo) / rng * 100
+    d   = k.rolling(d_period).mean()
+    return (
+        _series_to_model(k, f"Stoch %K({k_period})", "#f59e0b"),
+        _series_to_model(d, f"Stoch %D({d_period})", "#6366f1"),
+    )
+
 def compute_bollinger_bands(df, period=20, std_dev=2.0):
     mid   = df["close"].rolling(window=period).mean()
     std   = df["close"].rolling(window=period).std()

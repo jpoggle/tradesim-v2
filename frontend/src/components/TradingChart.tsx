@@ -119,6 +119,21 @@ export function TradingChart({ result, loading }: Props) {
         });
         histSeries.setData(ind.data as any);
         seriesRef.current.push(histSeries);
+      } else if (ind.name.startsWith("Stoch")) {
+        // Stochastic oscillator lives on its own 0-100 sub-scale
+        const oscSeries = chart.addLineSeries({
+          color:                  ind.color,
+          lineWidth:              1.5,
+          priceScaleId:           "oscillator",
+          priceLineVisible:       false,
+          crosshairMarkerVisible: false,
+          lastValueVisible:       true,
+        } as any);
+        chart.priceScale("oscillator").applyOptions({
+          scaleMargins: { top: 0.78, bottom: 0 },
+        });
+        oscSeries.setData(ind.data as any);
+        seriesRef.current.push(oscSeries);
       } else {
         const lineSeries = chart.addLineSeries({
           color:                  ind.color,

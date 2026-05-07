@@ -16,6 +16,9 @@ interface SimState {
   startDate:        string;
   endDate:          string;
   startingCapital:  number;
+  // Expert risk controls
+  stopLossPct:      number;
+  positionSizePct:  number;
 }
 
 const DEFAULT_STATE: Omit<SimState, "strategies" | "symbols"> = {
@@ -28,6 +31,8 @@ const DEFAULT_STATE: Omit<SimState, "strategies" | "symbols"> = {
   startDate:        "2023-01-01",
   endDate:          "2023-12-31",
   startingCapital:  10000,
+  stopLossPct:      0,
+  positionSizePct:  100,
 };
 
 export function useSimulation() {
@@ -74,12 +79,14 @@ export function useSimulation() {
     update({ loading: true, error: null });
     try {
       const result = await api.runSimulation({
-        symbol:           state.symbol,
-        strategy:         state.selectedStrategy,
-        start_date:       state.startDate,
-        end_date:         state.endDate,
-        starting_capital: state.startingCapital,
-        strategy_params:  state.params,
+        symbol:            state.symbol,
+        strategy:          state.selectedStrategy,
+        start_date:        state.startDate,
+        end_date:          state.endDate,
+        starting_capital:  state.startingCapital,
+        strategy_params:   state.params,
+        stop_loss_pct:     state.stopLossPct,
+        position_size_pct: state.positionSizePct,
       });
       update({ result, loading: false });
     } catch (err: any) {
@@ -92,10 +99,12 @@ export function useSimulation() {
     handleStrategyChange,
     handleParamChange: (key: string, value: number) =>
       update({ params: { ...state.params, [key]: value } }),
-    handleSymbolChange: (s: string) => update({ symbol: s }),
+    handleSymbolChange:    (s: string) => update({ symbol: s }),
     handleStartDateChange: (s: string) => update({ startDate: s }),
     handleEndDateChange:   (s: string) => update({ endDate: s }),
     handleCapitalChange:   (n: number) => update({ startingCapital: n }),
+    handleStopLossChange:  (n: number) => update({ stopLossPct: n }),
+    handlePositionSizeChange: (n: number) => update({ positionSizePct: n }),
     runSimulation,
     dismissError: () => update({ error: null }),
   };

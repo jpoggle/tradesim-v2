@@ -117,8 +117,13 @@ async def run_simulation(req: SimulationRequest):
         )
 
     # 3. Run strategy
-    strategy  = strategy_class(params=req.strategy_params)
-    result    = strategy.run(df, starting_capital=req.starting_capital)
+    strategy = strategy_class(params=req.strategy_params)
+    result   = strategy.run(
+        df,
+        starting_capital=req.starting_capital,
+        stop_loss_pct=req.stop_loss_pct,
+        position_size_pct=req.position_size_pct,
+    )
 
     # 4. Convert DataFrame rows to OHLCV models for the chart
     candles = []

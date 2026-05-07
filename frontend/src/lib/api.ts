@@ -36,6 +36,12 @@ export interface PerformanceMetrics {
   sharpe_ratio: number;
   final_portfolio_value: number;
   starting_capital: number;
+  // Expert-mode metrics
+  sortino_ratio: number;
+  calmar_ratio: number;
+  profit_factor: number;
+  avg_win_pct: number;
+  avg_loss_pct: number;
 }
 
 export interface SimulationResult {
@@ -73,6 +79,8 @@ export interface SimulationRequest {
   end_date: string;
   starting_capital: number;
   strategy_params: Record<string, number>;
+  stop_loss_pct: number;
+  position_size_pct: number;
 }
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {

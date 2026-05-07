@@ -14,14 +14,19 @@ interface Props {
   endDate: string;
   startingCapital: number;
   loading: boolean;
+  symbols: string[];
+  expertMode: boolean;
+  stopLossPct: number;
+  positionSizePct: number;
   onStrategyChange: (key: string) => void;
   onParamChange: (key: string, value: number) => void;
   onSymbolChange: (s: string) => void;
   onStartDateChange: (s: string) => void;
   onEndDateChange: (s: string) => void;
   onCapitalChange: (n: number) => void;
+  onStopLossChange: (n: number) => void;
+  onPositionSizeChange: (n: number) => void;
   onRun: () => void;
-  symbols: string[];
 }
 
 const DIFFICULTY_COLOR: Record<string, string> = {
@@ -39,9 +44,15 @@ const STRATEGY_CONCEPTS: Record<string, string> = {
 
 export function StrategyPanel({
   strategies, selectedStrategy, params, symbol, startDate, endDate,
-  startingCapital, loading, onStrategyChange, onParamChange, onSymbolChange,
-  onStartDateChange, onEndDateChange, onCapitalChange, onRun, symbols,
+  startingCapital, loading, symbols, expertMode,
+  stopLossPct, positionSizePct,
+  onStrategyChange, onParamChange, onSymbolChange,
+  onStartDateChange, onEndDateChange, onCapitalChange,
+  onStopLossChange, onPositionSizeChange, onRun,
 }: Props) {
+  const visibleStrategies = expertMode
+    ? strategies
+    : strategies.filter(s => s.difficulty !== "Advanced");
   const active = strategies.find(s => s.key === selectedStrategy);
 
   return (
@@ -102,7 +113,7 @@ export function StrategyPanel({
       <div className="space-y-2">
         <SectionLabel>Strategy</SectionLabel>
         <div className="space-y-2">
-          {strategies.map(s => (
+          {visibleStrategies.map(s => (
             <button
               key={s.key}
               onClick={() => onStrategyChange(s.key)}
@@ -114,9 +125,16 @@ export function StrategyPanel({
             >
               <div className="flex items-center justify-between mb-1">
                 <span className="font-display font-semibold text-sm text-white">{s.name}</span>
-                <span className={`text-xs font-mono ${DIFFICULTY_COLOR[s.difficulty] ?? "text-muted"}`}>
-                  {s.difficulty}
-                </span>
+                {!expertMode && (
+                  <span className={`text-xs font-mono ${DIFFICULTY_COLOR[s.difficulty] ?? "text-muted"}`}>
+                    {s.difficulty}
+                  </span>
+                )}
+                {expertMode && s.difficulty === "Advanced" && (
+                  <span className="text-[10px] font-mono text-amber-400 border border-amber-500/30 rounded px-1.5 py-0.5">
+                    Expert
+                  </span>
+                )}
               </div>
               <p className="text-xs text-muted leading-relaxed">{s.description}</p>
             </button>
@@ -141,11 +159,25 @@ export function StrategyPanel({
 
           {active.params.map(p => (
             <div key={p.key}>
-              <div className="flex justify-between mb-1.5">
+              <div className="flex justify-between items-center mb-1.5">
                 <label className="text-xs font-mono text-muted">{p.label}</label>
-                <span className="text-xs font-mono text-accent">
-                  {params[p.key] ?? p.default}
-                </span>
+                {expertMode ? (
+                  <input
+                    type="number"
+                    min={p.min}
+                    max={p.max}
+                    value={params[p.key] ?? p.default}
+                    onChange={e => {
+                      const v = Number(e.target.value);
+                      if (v >= p.min && v <= p.max) onParamChange(p.key, v);
+                    }}
+                    className="w-14 text-xs font-mono text-accent bg-surface border border-border rounded px-1.5 py-0.5 text-right focus:border-accent outline-none"
+                  />
+                ) : (
+                  <span className="text-xs font-mono text-accent">
+                    {params[p.key] ?? p.default}
+                  </span>
+                )}
               </div>
               <input
                 type="range"
@@ -164,14 +196,83 @@ export function StrategyPanel({
         </div>
       )}
 
-      {/* Educational hint */}
-      <div className="flex items-start gap-2 bg-signal/5 border border-signal/20 rounded-lg p-3">
-        <GraduationCap size={14} className="text-signal flex-shrink-0 mt-0.5" />
-        <p className="text-xs text-muted leading-relaxed">
-          Hover over any metric or indicator label to see a plain-English explanation.
-          Click to pin the card open while you explore the chart.
-        </p>
-      </div>
+      {/* Expert: Risk Controls */}
+      {expertMode && (
+        <div className="space-y-3">
+          <SectionLabel>Risk Controls</SectionLabel>
+
+          <div>
+            <div className="flex justify-between items-center mb-1.5">
+              <label className="text-xs font-mono text-muted">
+                Stop-Loss {stopLossPct === 0 && <span className="text-border">(off)</span>}
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                step={0.5}
+                value={stopLossPct}
+                onChange={e => onStopLossChange(Number(e.target.value))}
+                className="w-14 text-xs font-mono text-bear bg-surface border border-border rounded px-1.5 py-0.5 text-right focus:border-bear outline-none"
+              />
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={20}
+              step={0.5}
+              value={stopLossPct}
+              onChange={e => onStopLossChange(Number(e.target.value))}
+              className="w-full h-1 rounded-full cursor-pointer"
+              style={{ accentColor: "#ef4444" }}
+            />
+            <div className="flex justify-between mt-0.5">
+              <span className="text-[10px] font-mono text-border">0% (off)</span>
+              <span className="text-[10px] font-mono text-border">20%</span>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex justify-between items-center mb-1.5">
+              <label className="text-xs font-mono text-muted">Position Size</label>
+              <input
+                type="number"
+                min={10}
+                max={100}
+                step={5}
+                value={positionSizePct}
+                onChange={e => onPositionSizeChange(Number(e.target.value))}
+                className="w-14 text-xs font-mono text-bull bg-surface border border-border rounded px-1.5 py-0.5 text-right focus:border-bull outline-none"
+              />
+            </div>
+            <input
+              type="range"
+              min={10}
+              max={100}
+              step={5}
+              value={positionSizePct}
+              onChange={e => onPositionSizeChange(Number(e.target.value))}
+              className="w-full h-1 rounded-full cursor-pointer"
+              style={{ accentColor: "#10b981" }}
+            />
+            <div className="flex justify-between mt-0.5">
+              <span className="text-[10px] font-mono text-border">10%</span>
+              <span className="text-[10px] font-mono text-border">100%</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Educational hint (beginner only) */}
+      {!expertMode && (
+        <div className="flex items-start gap-2 bg-signal/5 border border-signal/20 rounded-lg p-3">
+          <GraduationCap size={14} className="text-signal flex-shrink-0 mt-0.5" />
+          <p className="text-xs text-muted leading-relaxed">
+            Hover over any metric or indicator label to see a plain-English explanation.
+            Click to pin the card open while you explore the chart.
+          </p>
+        </div>
+      )}
 
       {/* Run button */}
       <button

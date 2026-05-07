@@ -4,7 +4,7 @@ import { useState, useRef, useCallback } from "react";
 import {
   Zap, BarChart3, Power, Square, AlertTriangle, X,
   ChevronLeft, ChevronRight, TrendingUp, TrendingDown,
-  BookOpen, Activity,
+  BookOpen, Activity, Gauge,
 } from "lucide-react";
 import { TradingChart }     from "./TradingChart";
 import { StrategyPanel }    from "./StrategyPanel";
@@ -60,6 +60,20 @@ export function Dashboard() {
   const [showTutorial, setShowTutorial]     = useState(false);
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [rightTab, setRightTab]             = useState<"trades" | "news">("trades");
+  const [expertMode, setExpertMode] = useState(() => {
+    try { return localStorage.getItem("tradesim_expert") === "true"; } catch { return false; }
+  });
+
+  const toggleExpert = () => setExpertMode(prev => {
+    const next = !prev;
+    try { localStorage.setItem("tradesim_expert", String(next)); } catch {}
+    // If switching back to beginner while an Advanced strategy is selected, reset to SMA
+    if (!next) {
+      const strat = sim.strategies.find(s => s.key === sim.selectedStrategy);
+      if (strat?.difficulty === "Advanced") sim.handleStrategyChange("sma_crossover");
+    }
+    return next;
+  });
 
   const sim  = useSimulation();
   const live = useLiveTrading();
@@ -140,6 +154,17 @@ export function Dashboard() {
 
         <div className="ml-auto flex items-center gap-2">
           <button
+            onClick={toggleExpert}
+            title={expertMode ? "Switch to Beginner mode" : "Switch to Expert mode"}
+            className={`flex items-center gap-1.5 text-xs font-mono px-3 py-1.5 rounded-lg border transition-all ${
+              expertMode
+                ? "border-amber-500/50 bg-amber-500/10 text-amber-400"
+                : "border-border text-muted hover:border-amber-500/30 hover:text-amber-400"
+            }`}
+          >
+            <Gauge size={11} /> {expertMode ? "Expert" : "Expert Mode"}
+          </button>
+          <button
             onClick={() => setShowTutorial(v => !v)}
             className={`flex items-center gap-1.5 text-xs font-mono px-3 py-1.5 rounded-lg border transition-all ${
               showTutorial
@@ -183,12 +208,17 @@ export function Dashboard() {
               startingCapital={sim.startingCapital}
               loading={sim.loading}
               symbols={sim.symbols}
+              expertMode={expertMode}
+              stopLossPct={sim.stopLossPct}
+              positionSizePct={sim.positionSizePct}
               onStrategyChange={sim.handleStrategyChange}
               onParamChange={sim.handleParamChange}
               onSymbolChange={sim.handleSymbolChange}
               onStartDateChange={sim.handleStartDateChange}
               onEndDateChange={sim.handleEndDateChange}
               onCapitalChange={sim.handleCapitalChange}
+              onStopLossChange={sim.handleStopLossChange}
+              onPositionSizeChange={sim.handlePositionSizeChange}
               onRun={sim.runSimulation}
             />
             {mode === "backtest" && hasResult && (
@@ -296,6 +326,7 @@ export function Dashboard() {
           <div className="border-t border-border px-3 py-2.5 flex-shrink-0 bg-panel/30">
             <MetricsBar
               metrics={metrics}
+              expertMode={expertMode}
               onCardClick={hasResult ? () => setShowTradeModal(true) : undefined}
             />
           </div>
