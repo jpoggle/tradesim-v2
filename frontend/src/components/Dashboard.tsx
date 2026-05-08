@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Zap, BarChart3, Power, Square, AlertTriangle, X,
   ChevronLeft, ChevronRight, TrendingUp, TrendingDown,
@@ -60,9 +60,10 @@ export function Dashboard() {
   const [showTutorial, setShowTutorial]     = useState(false);
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [rightTab, setRightTab]             = useState<"trades" | "news">("trades");
-  const [expertMode, setExpertMode] = useState(() => {
-    try { return localStorage.getItem("tradesim_expert") === "true"; } catch { return false; }
-  });
+  const [expertMode, setExpertMode] = useState(false);
+  useEffect(() => {
+    try { setExpertMode(localStorage.getItem("tradesim_expert") === "true"); } catch {}
+  }, []);
 
   const toggleExpert = () => setExpertMode(prev => {
     const next = !prev;
