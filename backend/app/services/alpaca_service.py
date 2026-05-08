@@ -12,10 +12,11 @@ DATA FLOW:
   Data source → this service → DataFrame → strategies → SimulationResult → frontend
 """
 
+import asyncio
 import logging
 import pandas as pd
 import yfinance as yf
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.config import get_settings
 
@@ -32,7 +33,7 @@ def _has_real_alpaca_keys() -> bool:
     )
 
 
-async def _fetch_via_alpaca(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+def _fetch_via_alpaca_sync(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
     from alpaca.data.historical import StockHistoricalDataClient
     from alpaca.data.requests import StockBarsRequest
     from alpaca.data.timeframe import TimeFrame
@@ -42,8 +43,8 @@ async def _fetch_via_alpaca(symbol: str, start_date: str, end_date: str) -> pd.D
     request = StockBarsRequest(
         symbol_or_symbols=symbol.upper(),
         timeframe=TimeFrame.Day,
-        start=datetime.strptime(start_date, "%Y-%m-%d"),
-        end=datetime.strptime(end_date, "%Y-%m-%d"),
+        start=datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc),
+        end=datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=timezone.utc),
     )
     bars = client.get_stock_bars(request)
     df = bars.df
@@ -53,17 +54,14 @@ async def _fetch_via_alpaca(symbol: str, start_date: str, end_date: str) -> pd.D
     return df[["open", "high", "low", "close", "volume"]].sort_index()
 
 
-async def _fetch_via_yfinance(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+def _fetch_via_yfinance_sync(symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
     ticker = yf.Ticker(symbol.upper())
-    # yfinance end date is exclusive, so we don't need to adjust
     df = ticker.history(start=start_date, end=end_date, auto_adjust=True)
-
     if df.empty:
         raise ValueError(
             f"No data returned for {symbol} between {start_date} and {end_date}. "
             "Check the ticker symbol and date range (markets are closed on weekends/holidays)."
         )
-
     df.columns = [c.lower() for c in df.columns]
     df = df[["open", "high", "low", "close", "volume"]].copy()
     df.index = pd.to_datetime(df.index, utc=True)
@@ -77,16 +75,26 @@ async def fetch_historical_bars(
 ) -> pd.DataFrame:
     """
     Downloads daily OHLCV bars for a symbol over a date range.
-
-    Returns a DataFrame with columns: open, high, low, close, volume
-    indexed by UTC timestamp.
+    Futures symbols (NQ, ES, YM, RTY, MNQ, MES) are fetched from yfinance.
+    Stocks try Alpaca first, fall back to yfinance.
+    All blocking I/O runs in a thread pool to avoid blocking the event loop.
     """
+    from app.services.futures_service import is_futures_symbol, fetch_futures_historical
+
+    if is_futures_symbol(symbol):
+        return await fetch_futures_historical(symbol, start_date, end_date)
+
     if _has_real_alpaca_keys():
-        logger.info(f"Fetching {symbol} via Alpaca ({start_date} → {end_date})")
-        df = await _fetch_via_alpaca(symbol, start_date, end_date)
-    else:
-        logger.info(f"Fetching {symbol} via Yahoo Finance ({start_date} → {end_date})")
-        df = await _fetch_via_yfinance(symbol, start_date, end_date)
+        try:
+            logger.info(f"Fetching {symbol} via Alpaca ({start_date} → {end_date})")
+            df = await asyncio.to_thread(_fetch_via_alpaca_sync, symbol, start_date, end_date)
+            if not df.empty:
+                return df
+        except Exception as e:
+            logger.warning(f"Alpaca fetch failed for {symbol}, falling back to yfinance: {e}")
+
+    logger.info(f"Fetching {symbol} via Yahoo Finance ({start_date} → {end_date})")
+    df = await asyncio.to_thread(_fetch_via_yfinance_sync, symbol, start_date, end_date)
 
     if df.empty:
         raise ValueError(
@@ -99,11 +107,17 @@ async def fetch_historical_bars(
 
 async def get_available_symbols() -> list[str]:
     return [
-        "AAPL",   "MSFT",   "TSLA",   "NVDA",   "AMZN",
-        "GOOGL",  "META",   "NFLX",   "AMD",    "INTC",
-        "SPY",    "QQQ",    "DIA",    "IWM",
-        "V",      "JPM",    "BAC",    "GS",
-        "XOM",    "CVX",
-        "BABA",   "UBER",   "COIN",   "PLTR",
-        "GLD",    "SLV",
+        # Stocks
+        "AAPL",  "MSFT",  "TSLA",  "NVDA",  "AMZN",
+        "GOOGL", "META",  "NFLX",  "AMD",   "INTC",
+        "V",     "JPM",   "BAC",   "GS",
+        "XOM",   "CVX",
+        "BABA",  "UBER",  "COIN",  "PLTR",
+        # ETFs
+        "SPY",   "QQQ",   "DIA",   "IWM",
+        "GLD",   "SLV",
+        # Futures (signals from actual futures, executed via ETF proxy)
+        "NQ",    "ES",    "YM",    "RTY",
+        "MNQ",   "MES",
+        "GC",    "SI",    "CL",
     ]

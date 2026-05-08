@@ -210,28 +210,17 @@ def get_latest_price(symbol: str) -> float:
 
 # ── Intraday bars ──────────────────────────────────────────────────────────────
 
-async def fetch_intraday_bars(symbol: str, lookback_minutes: int = 120):
-    """
-    Fetches the last N minutes of 5-minute bars for a symbol.
-
-    WHY 5-MINUTE BARS FOR DAY TRADING?
-      1-minute bars = very noisy, lots of false signals
-      5-minute bars = good balance of speed and reliability
-      15-minute bars = smoother but slower signals
-
-      Professional day traders often use multiple timeframes:
-      e.g. 15-min to see the trend, 5-min to find entry points.
-    """
+def _fetch_intraday_bars_sync(symbol: str, lookback_minutes: int):
     import pandas as pd
     from datetime import timedelta
 
     client = _data_client()
     end   = datetime.now(timezone.utc)
-    start = end - timedelta(minutes=lookback_minutes + 60)  # extra buffer
+    start = end - timedelta(minutes=lookback_minutes + 60)
 
     request = StockBarsRequest(
         symbol_or_symbols=symbol,
-        timeframe=TimeFrame.Minute,  # will aggregate to 5-min in engine
+        timeframe=TimeFrame.Minute,
         start=start,
         end=end,
     )
@@ -245,8 +234,7 @@ async def fetch_intraday_bars(symbol: str, lookback_minutes: int = 120):
     df.index = pd.to_datetime(df.index, utc=True)
     df = df[["open", "high", "low", "close", "volume"]].sort_index()
 
-    # Resample to 5-minute bars
-    df = df.resample("5min").agg({
+    return df.resample("5min").agg({
         "open":   "first",
         "high":   "max",
         "low":    "min",
@@ -254,4 +242,9 @@ async def fetch_intraday_bars(symbol: str, lookback_minutes: int = 120):
         "volume": "sum",
     }).dropna()
 
-    return df
+
+async def fetch_intraday_bars(symbol: str, lookback_minutes: int = 120):
+    """Fetch 5-min intraday bars for a stock symbol via Alpaca Data API (non-blocking)."""
+    import asyncio
+    import pandas as pd
+    return await asyncio.to_thread(_fetch_intraday_bars_sync, symbol, lookback_minutes)

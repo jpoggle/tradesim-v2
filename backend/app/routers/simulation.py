@@ -147,3 +147,49 @@ async def run_simulation(req: SimulationRequest):
         metrics=result.metrics,
         explanation=result.explanation,
     )
+
+
+@router.get("/sessions")
+async def get_sessions():
+    from zoneinfo import ZoneInfo
+    from datetime import datetime, timezone as tz_
+
+    now_utc = datetime.now(tz_.utc)
+
+    def check_equity(tz_name, open_h, open_m, close_h, close_m):
+        local = now_utc.astimezone(ZoneInfo(tz_name))
+        if local.weekday() >= 5:
+            return False, local.strftime("%H:%M"), local.tzname()
+        now_m = local.hour * 60 + local.minute
+        is_open = (open_h * 60 + open_m) <= now_m < (close_h * 60 + close_m)
+        return is_open, local.strftime("%H:%M"), local.tzname()
+
+    def check_futures():
+        et = now_utc.astimezone(ZoneInfo("America/New_York"))
+        wd = et.weekday()
+        if wd == 5: return False
+        if wd == 6 and et.hour < 18: return False
+        if wd == 4 and et.hour >= 17: return False
+        if et.hour == 17: return False
+        return True
+
+    rows = [
+        ("sydney",   "Sydney",   "Australia/Sydney",  10, 0,  16, 0),
+        ("tokyo",    "Tokyo",    "Asia/Tokyo",          9, 0,  15, 30),
+        ("london",   "London",   "Europe/London",       8, 0,  16, 30),
+        ("new_york", "New York", "America/New_York",    9, 30, 16, 0),
+    ]
+    sessions = []
+    for key, name, tz_name, oh, om, ch, cm in rows:
+        is_open, local_time, tzname = check_equity(tz_name, oh, om, ch, cm)
+        sessions.append({"key": key, "name": name, "is_open": is_open,
+                         "local_time": local_time, "tz": tzname})
+
+    et_now = now_utc.astimezone(ZoneInfo("America/New_York"))
+    sessions.append({
+        "key": "futures", "name": "Futures",
+        "is_open": check_futures(),
+        "local_time": et_now.strftime("%H:%M"), "tz": "ET",
+    })
+
+    return {"sessions": sessions}

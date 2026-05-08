@@ -340,7 +340,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const EXTRA_SYMBOLS = [
   "META", "NFLX", "AMD", "INTC", "V", "JPM", "BAC", "GS",
   "XOM", "CVX", "BABA", "UBER", "COIN", "PLTR", "GLD", "SLV",
-  "DIA", "IWM", "NQ=F", "ES=F", "YM=F", "RTY=F",
+  "DIA", "IWM",
+  // Futures (signals from real futures, executed via ETF proxy)
+  "NQ", "ES", "YM", "RTY", "MNQ", "MES", "GC", "SI", "CL",
 ];
 
 function SymbolSearch({
@@ -403,17 +405,23 @@ function SymbolSearch({
               Use &ldquo;{query.toUpperCase()}&rdquo;
             </button>
           )}
-          {filtered.map(s => (
-            <button
-              key={s}
-              onMouseDown={() => select(s)}
-              className={`w-full px-2.5 py-1.5 text-[11px] font-mono text-left transition-colors ${
-                s === value ? "text-accent bg-accent/5" : "text-white hover:bg-surface"
-              }`}
-            >
-              {s}
-            </button>
-          ))}
+          {filtered.map(s => {
+            const isFut = ["NQ","ES","YM","RTY","MNQ","MES","GC","SI","CL"].includes(s);
+            return (
+              <button
+                key={s}
+                onMouseDown={() => select(s)}
+                className={`w-full px-2.5 py-1.5 text-[11px] font-mono text-left transition-colors flex items-center justify-between ${
+                  s === value ? "text-accent bg-accent/5" : "text-white hover:bg-surface"
+                }`}
+              >
+                <span>{s}</span>
+                {isFut && (
+                  <span className="text-[9px] text-signal/70 border border-signal/30 rounded px-1">FUT</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

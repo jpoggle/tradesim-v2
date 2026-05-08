@@ -17,6 +17,7 @@ import { NewsPanel }        from "./NewsPanel";
 import { useSimulation }    from "@/hooks/useSimulation";
 import { useLiveTrading }   from "@/hooks/useLiveTrading";
 import { FuturesBar }       from "./FuturesBar";
+import { SessionsBar }      from "./SessionsBar";
 
 type Mode = "backtest" | "live";
 
@@ -179,7 +180,8 @@ export function Dashboard() {
       </header>
 
       {/* ── Futures strip ──────────────────────────────────────────────────── */}
-      <FuturesBar />
+      <FuturesBar onSymbolSelect={sim.handleSymbolChange} />
+      <SessionsBar />
 
       {/* ── Error banner ───────────────────────────────────────────────────── */}
       {sim.error && (

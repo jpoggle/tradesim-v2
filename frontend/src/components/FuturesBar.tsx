@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import { TrendingUp, TrendingDown } from "lucide-react";
 import { api, FutureQuote } from "@/lib/api";
 
-export function FuturesBar() {
+interface Props {
+  onSymbolSelect?: (symbol: string) => void;
+}
+
+export function FuturesBar({ onSymbolSelect }: Props) {
   const [futures, setFutures] = useState<FutureQuote[]>([]);
 
   const load = async () => {
@@ -30,8 +34,17 @@ export function FuturesBar() {
       <div className="flex items-center gap-5 overflow-x-auto">
         {futures.map(f => {
           const isPos = f.change >= 0;
+          const clickable = !!onSymbolSelect;
           return (
-            <div key={f.key} className="flex items-center gap-1.5 flex-shrink-0">
+            <button
+              key={f.key}
+              onClick={() => onSymbolSelect?.(f.key)}
+              disabled={!clickable}
+              title={clickable ? `Trade ${f.key} futures` : undefined}
+              className={`flex items-center gap-1.5 flex-shrink-0 rounded px-1.5 py-0.5 transition-colors ${
+                clickable ? "hover:bg-signal/10 cursor-pointer" : "cursor-default"
+              }`}
+            >
               <span className="text-[10px] font-mono text-muted">{f.key}</span>
               <span className="text-[11px] font-mono font-semibold text-white">
                 {f.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -40,7 +53,7 @@ export function FuturesBar() {
                 {isPos ? <TrendingUp size={9} /> : <TrendingDown size={9} />}
                 {isPos ? "+" : ""}{f.change_pct.toFixed(2)}%
               </span>
-            </div>
+            </button>
           );
         })}
       </div>
